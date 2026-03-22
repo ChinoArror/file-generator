@@ -4,15 +4,21 @@ This Worker is deployed at `https://gen.aryuki.com`.
 
 ## 1. Login To The Dashboard
 
-Open `https://gen.aryuki.com/login` and enter the dashboard password.
+Open `https://gen.aryuki.com/login` and sign in through `https://accounts.aryuki.com`.
 
-Default password:
+Callback URL:
 
 ```txt
-Qwerasdf
+https://gen.aryuki.com/sso-callback
 ```
 
-After login, open the API key manager in the dashboard and create a key for the external app.
+App ID:
+
+```txt
+file-generator
+```
+
+After login, only an admin user can open the API key manager and create keys for external apps.
 
 Important:
 
@@ -64,7 +70,8 @@ Body:
 {
   "source": "Turn these meeting notes into a clean markdown summary.",
   "type": "md",
-  "async": false
+  "async": false,
+  "user_uuid": "AUTH_CENTER_USER_UUID"
 }
 ```
 
@@ -73,6 +80,7 @@ Notes:
 - `type` supports `txt`, `md`, `html`, `docx`, `pdf`
 - `async: true` forces queue mode
 - large inputs may be queued automatically
+- when using `x-api-key`, you must also send `user_uuid` so this app can check and record Auth Center quota usage
 
 Success response for immediate generation:
 
@@ -117,7 +125,8 @@ Body:
 {
   "source": "Write a polished HTML landing page from this product brief.",
   "type": "html",
-  "async": false
+  "async": false,
+  "user_uuid": "AUTH_CENTER_USER_UUID"
 }
 ```
 
@@ -250,6 +259,8 @@ curl -X POST "https://gen.aryuki.com/api/generate" \
 
 - Never expose dashboard password in other WebApps.
 - Prefer API keys for server-to-server calls.
+- Admin users are the only users allowed to create or revoke API keys.
+- Pass the end user's Auth Center `uuid` when calling this app through an API key so quota checks and token consumption are recorded correctly.
 - If a browser app must call this API directly, restrict `CORS_ORIGIN` to the specific frontend domain.
 - Save returned `uuid` so the app can resume polling after page refresh.
 - Use `/api/generate/stream` for chat-style UX.

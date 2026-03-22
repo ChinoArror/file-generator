@@ -8,6 +8,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "docx": "^9.5.1",
     "hono": "^4.8.3",
     "pdf-lib": "^1.17.1"
