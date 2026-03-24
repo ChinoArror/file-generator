@@ -3,8 +3,11 @@ CREATE TABLE IF NOT EXISTS generated_files (
   user_uuid TEXT,
   prompt_source TEXT NOT NULL,
   file_type TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  summary_text TEXT,
   status TEXT NOT NULL DEFAULT 'queued',
   request_mode TEXT NOT NULL DEFAULT 'sync',
+  request_options TEXT,
   generated_text TEXT,
   r2_key TEXT,
   error_message TEXT,
@@ -18,6 +21,9 @@ CREATE INDEX IF NOT EXISTS idx_generated_files_status
 
 CREATE INDEX IF NOT EXISTS idx_generated_files_created_at
   ON generated_files(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_generated_files_user_uuid
+  ON generated_files(user_uuid);
 
 CREATE TABLE IF NOT EXISTS api_keys (
   id TEXT PRIMARY KEY,

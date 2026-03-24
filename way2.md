@@ -1,33 +1,30 @@
-# How Other WebApps Use This App
+﻿# How Other WebApps Call This Service
 
-This Worker is deployed at `https://gen.aryuki.com`.
-
-## 1. Login To The Dashboard
-
-Open `https://gen.aryuki.com/login` and sign in through `https://accounts.aryuki.com`.
-
-Callback URL:
+Base URL:
 
 ```txt
-https://gen.aryuki.com/sso-callback
+https://gen.aryuki.com
 ```
 
-App ID:
+This document explains how another WebApp can call this Worker to generate files, poll async jobs, preview finished files, and download the final output.
 
-```txt
-file-generator
-```
+## 1. How To Get An API Key
 
-After login, only an admin user can open the API key manager and create keys for external apps.
+1. Open `https://gen.aryuki.com/login`
+2. Sign in with Aryuki Auth Center
+3. An admin user opens the dashboard
+4. In the `API Keys` panel, create a new key
+5. Save the raw key immediately
 
 Important:
 
-- The raw API key is shown only once.
-- Store it in the external app's secret manager or environment variables.
+- Only admin users can create or revoke API keys
+- The raw key is shown once only
+- Store it in your server-side secret manager or environment variables
 
-## 2. Authentication For Other WebApps
+## 2. Auth Headers
 
-External WebApps should call this service with one of these headers:
+Use one of these request headers:
 
 ```http
 x-api-key: fg_xxxxx
@@ -39,22 +36,116 @@ or
 Authorization: Bearer fg_xxxxx
 ```
 
-## 3. Main API Endpoints
+If your external app uses an API key, also send the final user UUID so Auth Center quota can be checked and consumed correctly:
 
-Base URL:
-
-```txt
-https://gen.aryuki.com
+```json
+{
+  "user_uuid": "AUTH_CENTER_USER_UUID"
+}
 ```
 
-Endpoints:
+## 3. Endpoints
 
 - `POST /api/generate`
 - `POST /api/generate/stream`
 - `GET /api/status/:uuid`
-- `GET /files/:uuid.ext`
+- `GET /preview/:uuid.ext`
+- `GET /files/:uuid.ext?download=1`
 
-## 4. Synchronous Or Auto-Queued Generation
+## 4. Request Body
+
+Use this JSON body for both `/api/generate` and `/api/generate/stream`:
+
+```json
+{
+  "source": "Your original source text or instructions",
+  "type": "pdf",
+  "user_uuid": "AUTH_CENTER_USER_UUID",
+  "async": false,
+  "withoutAgent": false,
+  "keepMarkdown": false,
+  "pageSize": "a4",
+  "pageCount": 2
+}
+```
+
+## 5. Parameters
+
+### Required
+
+- `source`
+  - Type: `string`
+  - The original text, notes, markdown, or instructions
+
+- `type`
+  - Type: `string`
+  - Supported values: `txt`, `md`, `html`, `docx`, `pdf`
+
+### Required When Using API Keys
+
+- `user_uuid`
+  - Type: `string`
+  - The Auth Center UUID of the end user
+  - Needed for quota pre-check and token consumption
+
+### Optional
+
+- `async`
+  - Type: `boolean`
+  - Default: `false`
+  - `true` forces queue mode
+
+- `withoutAgent`
+  - Type: `boolean`
+  - Default: `false`
+  - Equivalent to checking `Without Agent`
+  - When `true`, the Worker does not send your text to Gemini
+  - The source content is used directly for file generation
+  - This is the mode to use when the text must remain unchanged
+
+- `keepMarkdown`
+  - Type: `boolean`
+  - Default: `false`
+  - Equivalent to checking `Keep m.d.`
+  - When `true`, markdown structure is respected during file generation
+  - Headings like `#` and `##`, inline emphasis like `**bold**` and `*italic*`, and list syntax are interpreted
+  - Markdown symbols are removed from the final generated file
+
+- `pageSize`
+  - Type: `string`
+  - Supported values: `none`, `a4`, `letter`, `legal`
+  - For `pdf` and `docx`, use one of `a4`, `letter`, `legal`
+  - For `txt`, `md`, `html`, this must be `none`
+
+- `pageCount`
+  - Type: `integer`
+  - For `pdf` and `docx`, must be `>= 1`
+  - For `txt`, `md`, `html`, must be `0`
+  - The Worker treats this as a required layout constraint for paged formats
+
+## 6. Mapping To Dashboard Checkboxes
+
+These request fields match the dashboard options exactly:
+
+- `withoutAgent: true`
+  - Same as checking `Without Agent`
+
+- `keepMarkdown: true`
+  - Same as checking `Keep m.d.`
+
+- `async: true`
+  - Same as checking `Async queue`
+
+- `pageSize` + `pageCount`
+  - Same as choosing page size and page number in the dashboard
+
+Notes:
+
+- `Stream response` is not a body field
+- If you want stream behavior, call `/api/generate/stream`
+- If you want normal JSON behavior, call `/api/generate`
+
+## 7. Synchronous Generation
 
 Request:
 
@@ -64,52 +155,72 @@ Content-Type: application/json
 x-api-key: YOUR_API_KEY
 ```
 
-Body:
+Body example:
 
 ```json
 {
-  "source": "Turn these meeting notes into a clean markdown summary.",
-  "type": "md",
+  "source": "# Weekly Summary\n\n**Highlights**\n\n- Shipping is on track\n- Risks need review",
+  "type": "docx",
+  "user_uuid": "AUTH_CENTER_USER_UUID",
   "async": false,
-  "user_uuid": "AUTH_CENTER_USER_UUID"
+  "withoutAgent": false,
+  "keepMarkdown": true,
+  "pageSize": "a4",
+  "pageCount": 2
 }
 ```
 
-Notes:
-
-- `type` supports `txt`, `md`, `html`, `docx`, `pdf`
-- `async: true` forces queue mode
-- large inputs may be queued automatically
-- when using `x-api-key`, you must also send `user_uuid` so this app can check and record Auth Center quota usage
-
-Success response for immediate generation:
+Ready response:
 
 ```json
 {
   "ok": true,
-  "uuid": "xxxx",
-  "type": "md",
+  "uuid": "job_uuid",
+  "userUuid": "AUTH_CENTER_USER_UUID",
+  "type": "docx",
+  "fileName": "job_uuid.docx",
   "status": "ready",
   "queued": false,
-  "url": "https://gen.aryuki.com/files/xxxx.md",
-  "content": "..."
+  "url": "https://gen.aryuki.com/preview/job_uuid.docx",
+  "downloadUrl": "https://gen.aryuki.com/files/job_uuid.docx?download=1",
+  "options": {
+    "withoutAgent": false,
+    "keepMarkdown": true,
+    "pageSize": "a4",
+    "pageCount": 2,
+    "async": false
+  },
+  "content": "preview text",
+  "totalTokens": 1234
 }
 ```
 
-Success response for queued generation:
+## 8. Queued Generation
+
+Queued response:
 
 ```json
 {
   "ok": true,
-  "uuid": "xxxx",
+  "uuid": "job_uuid",
   "type": "pdf",
+  "fileName": "job_uuid.pdf",
   "status": "queued",
   "queued": true,
-  "statusUrl": "https://gen.aryuki.com/api/status/xxxx"
+  "options": {
+    "withoutAgent": false,
+    "keepMarkdown": false,
+    "pageSize": "a4",
+    "pageCount": 3,
+    "async": true
+  },
+  "statusUrl": "https://gen.aryuki.com/api/status/job_uuid"
 }
 ```
 
-## 5. Streaming Generation
+Use the `statusUrl` or `GET /api/status/:uuid` to poll until the job becomes `ready`.
+
+## 9. Streaming Generation
 
 Request:
 
@@ -117,17 +228,6 @@ Request:
 POST /api/generate/stream
 Content-Type: application/json
 x-api-key: YOUR_API_KEY
-```
-
-Body:
-
-```json
-{
-  "source": "Write a polished HTML landing page from this product brief.",
-  "type": "html",
-  "async": false,
-  "user_uuid": "AUTH_CENTER_USER_UUID"
-}
 ```
 
 This endpoint returns `text/event-stream`.
@@ -141,7 +241,31 @@ Possible SSE events:
 - `complete`
 - `error`
 
-## 6. Polling Job Status
+Example `complete` payload:
+
+```json
+{
+  "ok": true,
+  "uuid": "job_uuid",
+  "userUuid": "AUTH_CENTER_USER_UUID",
+  "type": "html",
+  "fileName": "job_uuid.html",
+  "status": "ready",
+  "url": "https://gen.aryuki.com/preview/job_uuid.html",
+  "downloadUrl": "https://gen.aryuki.com/files/job_uuid.html?download=1",
+  "options": {
+    "withoutAgent": false,
+    "keepMarkdown": false,
+    "pageSize": "none",
+    "pageCount": 0,
+    "async": false
+  },
+  "content": "preview text",
+  "totalTokens": 987
+}
+```
+
+## 10. Polling Status
 
 Request:
 
@@ -150,20 +274,31 @@ GET /api/status/:uuid
 x-api-key: YOUR_API_KEY
 ```
 
-Example response:
+Response example:
 
 ```json
 {
   "ok": true,
-  "uuid": "xxxx",
+  "uuid": "job_uuid",
+  "userUuid": "AUTH_CENTER_USER_UUID",
   "type": "pdf",
+  "fileName": "job_uuid.pdf",
   "status": "ready",
   "mode": "async",
+  "options": {
+    "withoutAgent": false,
+    "keepMarkdown": false,
+    "pageSize": "a4",
+    "pageCount": 3,
+    "async": true
+  },
   "content": "preview text",
   "error": null,
+  "totalTokens": 2001,
   "createdAt": 1740000000000,
   "updatedAt": 1740000005000,
-  "url": "https://gen.aryuki.com/files/xxxx.pdf"
+  "url": "https://gen.aryuki.com/preview/job_uuid.pdf",
+  "downloadUrl": "https://gen.aryuki.com/files/job_uuid.pdf?download=1"
 }
 ```
 
@@ -174,27 +309,32 @@ Status values:
 - `ready`
 - `failed`
 
-## 7. Downloading The Final File
+## 11. Preview And Download
 
-When `status` becomes `ready`, open:
-
-```txt
-https://gen.aryuki.com/files/<uuid>.<type>
-```
-
-Examples:
+Preview URL:
 
 ```txt
-https://gen.aryuki.com/files/abc123.md
-https://gen.aryuki.com/files/abc123.pdf
+https://gen.aryuki.com/preview/<uuid>.<type>
 ```
 
-## 8. JavaScript Example
+Download URL:
+
+```txt
+https://gen.aryuki.com/files/<uuid>.<type>?download=1
+```
+
+Important:
+
+- `preview` is the recommended URL for UI buttons
+- `download` forces browser download
+- This is especially important for `docx`, because preview should not trigger direct download
+
+## 12. JavaScript Example
 
 ```js
 const apiKey = process.env.FILE_GENERATOR_API_KEY;
 
-async function generateFile() {
+async function generateDoc() {
   const response = await fetch("https://gen.aryuki.com/api/generate", {
     method: "POST",
     headers: {
@@ -202,9 +342,14 @@ async function generateFile() {
       "x-api-key": apiKey,
     },
     body: JSON.stringify({
-      source: "Convert this rough article outline into a polished markdown post.",
-      type: "md",
+      source: "# Release Notes\n\n**Highlights**\n\n- Shipping complete\n- Follow-up needed",
+      type: "pdf",
+      user_uuid: process.env.AUTH_CENTER_UUID,
       async: false,
+      withoutAgent: false,
+      keepMarkdown: true,
+      pageSize: "a4",
+      pageCount: 2,
     }),
   });
 
@@ -214,13 +359,13 @@ async function generateFile() {
   }
 
   if (result.queued) {
-    return await waitForReady(result.uuid, apiKey);
+    return waitForReady(result.uuid);
   }
 
   return result;
 }
 
-async function waitForReady(uuid, apiKey) {
+async function waitForReady(uuid) {
   while (true) {
     const response = await fetch(`https://gen.aryuki.com/api/status/${uuid}`, {
       headers: {
@@ -246,22 +391,23 @@ async function waitForReady(uuid, apiKey) {
 }
 ```
 
-## 9. cURL Example
+## 13. cURL Example
 
 ```bash
 curl -X POST "https://gen.aryuki.com/api/generate" \
   -H "Content-Type: application/json" \
   -H "x-api-key: YOUR_API_KEY" \
-  -d "{\"source\":\"Create a markdown summary from these notes.\",\"type\":\"md\",\"async\":false}"
+  -d "{\"source\":\"Plain source text only\",\"type\":\"txt\",\"user_uuid\":\"AUTH_CENTER_USER_UUID\",\"async\":false,\"withoutAgent\":true,\"keepMarkdown\":false,\"pageSize\":\"none\",\"pageCount\":0}"
 ```
 
-## 10. Frontend Integration Tips
+## 14. Integration Recommendations
 
-- Never expose dashboard password in other WebApps.
-- Prefer API keys for server-to-server calls.
-- Admin users are the only users allowed to create or revoke API keys.
-- Pass the end user's Auth Center `uuid` when calling this app through an API key so quota checks and token consumption are recorded correctly.
-- If a browser app must call this API directly, restrict `CORS_ORIGIN` to the specific frontend domain.
-- Save returned `uuid` so the app can resume polling after page refresh.
-- Use `/api/generate/stream` for chat-style UX.
-- Use `/api/generate` with queue mode for larger content or binary file generation.
+- Use `/api/generate/stream` for chat-style interfaces
+- Use `/api/generate` for standard backend workflows
+- Use `async: true` for long prompts or heavy `pdf/docx` generation
+- Save the returned `uuid` immediately so your app can resume polling after refresh
+- Use `url` for preview buttons
+- Use `downloadUrl` for download buttons
+- Pass `user_uuid` whenever you call this service with API keys
+- Use `withoutAgent: true` when the source text must remain unchanged
+- Use `keepMarkdown: true` when the incoming text already contains meaningful markdown structure

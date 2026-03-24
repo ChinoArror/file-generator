@@ -7,6 +7,7 @@ workers_dev = false
 PUBLIC_BASE_URL = "https://gen.aryuki.com"
 APP_ID = "file-generator"
 GEMINI_MODEL = "gemini-3.1-pro-preview"
+MODEL_FLASH = "gemini-3-flash-preview"
 CORS_ORIGIN = "*"
 ADMIN_USERNAME = "admin"
 SESSION_TTL_HOURS = "24"
